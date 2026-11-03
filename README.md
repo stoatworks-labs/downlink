@@ -19,6 +19,8 @@ threshold, whole lines jumping when the clamp catches a click, and a picture tha
 clamp can't keep up with the energy dispersal. There's a slider for rain fade, and the audio
 input can fade the link too, for sparklies on the beat.
 
+The [project page](https://stoatworks-labs.com/software/downlink/) has the downloads, the [user guide](https://stoatworks-labs.com/software/downlink/guide/) and the video.
+
 ![Colour bars, a grey ramp and a white box on black, received over a satellite link just below threshold: short white and black horizontal streaks scattered over the picture, black ones on the white box and white ones on the black, a few whole lines a shade brighter or darker where the clamp caught a click on the porch](docs/hero.png)
 
 <sub>One frame rendered by `dltest`, the offline harness, rather than captured from
