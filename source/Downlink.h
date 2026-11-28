@@ -180,6 +180,8 @@ private:
 	int secondsVotes    = 0;
 	int millisVotes     = 0;
 	int clockFrames     = 0;
+	double heldWall     = -1.0;//the steady clock's time for this instant, before the vote
+	int repeatRun       = 0;   //draws in a row at one host time
 
 	//--- test hooks -------------------------------------------------------------
 	int testMode         = 0;

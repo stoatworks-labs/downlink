@@ -1,7 +1,10 @@
 #include "Downlink.h"
 
+#include "ArenaPresets.h"
+
 #include "Controls.h"
 #include "Diag.h"
+#include "GLState.h"
 #include "Shaders.h"
 
 #include <ffglex/FFGLScopedFBOBinding.h>
@@ -29,6 +32,12 @@ static CFFGLPluginInfo PluginInfo(
 namespace
 {
 constexpr int kClockVotes = 4;
+//The fleet's repeat guard. Resolume draws each instant two or more times
+//(preview, output, thumbnails) at the same host time. Under half a
+//millisecond of host time is a repeat in either unit; more than eight in a
+//row is a stopped clock.
+constexpr double kRepeatRaw = 0.0005;
+constexpr int kMaxRepeats   = 8;
 
 double wallSeconds()
 {
@@ -121,6 +130,18 @@ void pass( PassBuffer& target, FFGLShader& shader, FFGLScreenQuad& quad, Body&& 
 } // namespace
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	downlink::diag::init();
+	downlink::diag::info( message );
+}
+} // namespace
+
 Downlink::Downlink()
 {
 	SetMinInputs( 1 );
@@ -195,11 +216,18 @@ Downlink::Downlink()
 	resolve();
 	FFGLLog::LogToHost( "Created Downlink effect" );
 	diag::init();
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult Downlink::InitGL( const FFGLViewportStruct* vp )
 {
+	//The quad's buffers and the row table bind on whatever unit the host left
+	//active, and clear to 0 on the way out: put the host's back.
+	HostGLState hostState;
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer="
 	            + glStringOrUnknown( GL_RENDERER ) + " version=" + glStringOrUnknown( GL_VERSION ) );
 
@@ -272,7 +300,12 @@ double Downlink::nowSeconds()
 	if( !hostTimeSeen || hostTime < 0.0 )
 		return wallNow - wallStart;
 
-	const double raw = hostTime;
+	const double raw  = hostTime;
+	const double step = raw - lastRawTime;
+	const bool still  = lastRawTime >= 0.0 && step >= 0.0 && step < kRepeatRaw;
+	if( !still )
+		repeatRun = 0;
+	const bool repeat = still && ++repeatRun <= kMaxRepeats;
 	if( clockScale == 0.0 && lastRawTime >= 0.0 && lastWallTime >= 0.0 )
 	{
 		const double hostDelta = raw - lastRawTime;
@@ -290,7 +323,13 @@ double Downlink::nowSeconds()
 	}
 	lastRawTime  = raw;
 	lastWallTime = wallNow;
-	return clockScale != 0.0 ? raw * clockScale : wallNow - wallStart;
+	if( clockScale != 0.0 )
+		return raw * clockScale;
+	//Until the vote settles, the steady clock -- held over a repeat, so the
+	//preview, the output and the thumbnails of one instant show one field.
+	if( !repeat || heldWall < 0.0 )
+		heldWall = wallNow - wallStart;
+	return heldWall;
 }
 
 //---------------------------------------------------------------------------
@@ -394,6 +433,9 @@ FFResult Downlink::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 	if( input.Width == 0 || input.Height == 0 )
 		return FF_FAIL;
 
+	//Everything below changes GL state: the host gets its own back, and the
+	//passes draw with blending, depth, culling and the scissor off.
+	HostGLState hostState;
 	GLint hostViewport[ 4 ] = { 0, 0, 0, 0 };
 	glGetIntegerv( GL_VIEWPORT, hostViewport );
 
@@ -610,7 +652,8 @@ FFResult Downlink::ProcessOpenGL( ProcessOpenGLStruct* pGL )
 
 	}
 	//10. output, to the host, in the host's viewport: ScopedFBOBinding puts the
-	//framebuffer back and nothing else.
+	//framebuffer back and nothing else. HostGLState puts back whatever the
+	//host had bound on the way out.
 	glBindFramebuffer( GL_FRAMEBUFFER, pGL->HostFBO );
 	glViewport( hostViewport[ 0 ], hostViewport[ 1 ], hostViewport[ 2 ], hostViewport[ 3 ] );
 	{

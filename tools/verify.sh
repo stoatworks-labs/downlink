@@ -17,8 +17,9 @@
 #                 quietly: the plugin keeps working, the page keeps working, and
 #                 they stop being the same effect. It says nothing about the
 #                 demo's PORT of the CPU half; only a reader checks that.
-#   offline       the checks that need no GL -- names, clock, F.405, Rice's
-#                 integrator and its convergence -- and their negative controls.
+#   offline       the checks that need no GL -- the constructor (microseconds,
+#                 no disk), names, clock, F.405, Rice's integrator and its
+#                 convergence -- and their negative controls.
 #   physics       every GL check, at TWO rasters: 320x180, which is what CI
 #                 renders at, and 1280x720. A check that holds at one raster was
 #                 fitted to it. The link's checks are raster-free by construction
@@ -36,6 +37,11 @@
 #                   --identity   a clean link returns the input
 #                   --seed       the noise is ( seed, field ) and nothing else
 #                   --resize     a resize mid-run leaves nothing behind
+#                   --glstate    a host's GL state is handed back as found, and
+#                                none of it reaches the picture
+#                   --hostclock  the unit vote on Resolume's millisecond clock,
+#                                each instant drawn three times, and a stopped
+#                                clock
 #                   --negative   eight broken models, each caught by the bound
 #                                that should catch it
 #   pipe          the fleet's --pipe frame format: a partial frame at EOF is the
@@ -125,7 +131,7 @@ fi
 
 for size in 320x180 1280x720; do
 	step "physics at $size"
-	for check in emphasis clicks polarity threshold dispersal identity seed resize negative; do
+	for check in emphasis clicks polarity threshold dispersal identity seed resize glstate hostclock negative; do
 		if out=$("$DLTEST" --$check --size $size 2>&1); then
 			pass "dltest --$check: $( printf '%s\n' "$out" | grep -v '^$' | tail -1 )"
 		else
@@ -254,6 +260,22 @@ if [ "$(uname)" = "Darwin" ] && [ -d "$BUNDLE" ]; then
 	else
 		printf '   skipped: oxbow not built at %s\n' "$OXBOW"
 	fi
+fi
+
+# ---------------------------------------------------------------------------
+# Arena presets: the XML compiled into the plugin (presets/arena/**.xml) must be
+# what presets/arena.json says, built by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips the check.
+# ---------------------------------------------------------------------------
+step "Arena presets"
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	pass "presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
 fi
 
 printf '\n'

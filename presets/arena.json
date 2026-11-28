@@ -1,0 +1,106 @@
+{
+  "SW Downlink": {
+    "kind": "effect",
+    "uid": "DL01",
+    "keep": [
+      "Mix",
+      "Rain Fade",
+      "Audio Fade",
+      "Audio",
+      "Noise Seed",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Clean Feed",
+        "params": {
+          "Deviation": 0.475,
+          "Dispersal": 0.25,
+          "Pre-emphasis On": true,
+          "IF Bandwidth": 0.5,
+          "Demodulator": "Discriminator",
+          "Clamp": "Good",
+          "De-emphasis On": true,
+          "Video Bandwidth": 0.75,
+          "Composite": "PAL",
+          "CNR": 0.5
+        }
+      },
+      {
+        "name": "Sparklies",
+        "params": {
+          "Deviation": 0.475,
+          "Dispersal": 0.25,
+          "Pre-emphasis On": true,
+          "IF Bandwidth": 0.5,
+          "Demodulator": "Discriminator",
+          "Clamp": "Good",
+          "De-emphasis On": true,
+          "Video Bandwidth": 0.75,
+          "Composite": "PAL",
+          "CNR": 0.3
+        }
+      },
+      {
+        "name": "Storm",
+        "params": {
+          "Deviation": 0.475,
+          "Dispersal": 0.25,
+          "Pre-emphasis On": true,
+          "IF Bandwidth": 0.75,
+          "Demodulator": "Discriminator",
+          "Clamp": "Good",
+          "De-emphasis On": true,
+          "Video Bandwidth": 0.75,
+          "Composite": "PAL",
+          "CNR": 0.2
+        }
+      },
+      {
+        "name": "Threshold Extension",
+        "params": {
+          "Deviation": 0.475,
+          "Dispersal": 0.25,
+          "Pre-emphasis On": true,
+          "IF Bandwidth": 0.5,
+          "Demodulator": "Threshold Ext.",
+          "Clamp": "Good",
+          "De-emphasis On": true,
+          "Video Bandwidth": 0.75,
+          "Composite": "PAL",
+          "CNR": 0.26
+        }
+      },
+      {
+        "name": "Component Sparklies",
+        "params": {
+          "Deviation": 0.475,
+          "Dispersal": 0.25,
+          "Pre-emphasis On": true,
+          "IF Bandwidth": 0.5,
+          "Demodulator": "Discriminator",
+          "Clamp": "Good",
+          "De-emphasis On": true,
+          "Video Bandwidth": 0.75,
+          "Composite": "Component",
+          "CNR": 0.28
+        }
+      },
+      {
+        "name": "Cheap Receiver (flicker)",
+        "params": {
+          "Deviation": 0.475,
+          "Dispersal": 0.25,
+          "Pre-emphasis On": true,
+          "IF Bandwidth": 0.5,
+          "Demodulator": "Discriminator",
+          "Clamp": "Slow",
+          "De-emphasis On": true,
+          "Video Bandwidth": 0.75,
+          "Composite": "PAL",
+          "CNR": 0.32
+        }
+      }
+    ]
+  }
+}

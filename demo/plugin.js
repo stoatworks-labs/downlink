@@ -968,6 +968,11 @@ function resolve(p, audioBins) {
 // the vote goes to seconds within a few frames every time.
 //---------------------------------------------------------------------------
 const kClockVotes = 4;
+// The fleet's repeat guard: a host draws one instant several times at one
+// time (Resolume: preview, output, thumbnails). The page never does, so this
+// never fires here; it is ported so the two agree.
+const kRepeatRaw = 0.0005;
+const kMaxRepeats = 8;
 
 class HostClock {
   constructor() {
@@ -978,6 +983,8 @@ class HostClock {
     this.lastRawTime = -1.0;
     this.secondsVotes = 0;
     this.millisVotes = 0;
+    this.heldWall = -1.0;
+    this.repeatRun = 0;
   }
 
   // SetTime(): the kit calls render() with a clock every frame.
@@ -994,6 +1001,10 @@ class HostClock {
     if (!this.hostTimeSeen || this.hostTime < 0.0) return wallNow - this.wallStart;
 
     const raw = this.hostTime;
+    const step = raw - this.lastRawTime;
+    const still = this.lastRawTime >= 0.0 && step >= 0.0 && step < kRepeatRaw;
+    if (!still) this.repeatRun = 0;
+    const repeat = still && ++this.repeatRun <= kMaxRepeats;
     if (this.clockScale === 0.0 && this.lastRawTime >= 0.0 && this.lastWallTime >= 0.0) {
       const hostDelta = raw - this.lastRawTime;
       const wallDelta = wallNow - this.lastWallTime;
@@ -1008,7 +1019,10 @@ class HostClock {
     }
     this.lastRawTime = raw;
     this.lastWallTime = wallNow;
-    return this.clockScale !== 0.0 ? raw * this.clockScale : wallNow - this.wallStart;
+    if (this.clockScale !== 0.0) return raw * this.clockScale;
+    // Until the vote settles, the steady clock, held over a repeat.
+    if (!repeat || this.heldWall < 0.0) this.heldWall = wallNow - this.wallStart;
+    return this.heldWall;
   }
 }
 

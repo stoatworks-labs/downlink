@@ -19,20 +19,23 @@
     What it does cover is the failure that actually happens: `InitGL` returning
     `FF_FAIL` because a shader would not compile. From the operator's side that
     looks like "the effect does nothing", with no message anywhere. This plugin
-    has two shader stages, so the log says *which* one, and the GL vendor and
+    has eleven shaders, so the log says *which* one, and the GL vendor and
     version strings sit next to it because that is almost always the reason.
 */
 namespace downlink::diag
 {
 
-/// Open the log file and record the plugin build, once per process.
+/// Arm the log, once per process. It touches no disk: it runs in the
+/// plugin's constructor, which must take microseconds. The folder is made,
+/// and the plugin build recorded, on the first line logged (InitGL's).
 void init();
 
 void info( const std::string& message );
 void warn( const std::string& message );
 void error( const std::string& message );
 
-/// Full path of the log file, for the README to point at.
+/// Full path of the log file, for the README to point at. Empty until the
+/// first line has been logged.
 std::string logPath();
 
 } // namespace downlink::diag

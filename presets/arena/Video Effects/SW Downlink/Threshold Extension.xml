@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Preset name="Threshold Extension" uniqueId="DL01" className="SW Downlink">
+  <versionInfo name="Resolume Arena" majorVersion="7" minorVersion="29" microVersion="0" revision="33052"/>
+  <RenderPass name="SW Downlink" type="DryWetEffect" uniqueTypeId="DL01" uniqueId="8910782873879" baseType="DryWetEffect">
+    <Params name="Params">
+    </Params>
+    <RenderPass name="SW Downlink" type="FFGLEffect" uniqueTypeId="DL01" uniqueId="8687683184634" baseType="Effect" dwType="Effect">
+      <Params name="Params">
+        <ParamRange name="Deviation" T="DOUBLE" default="0.4749999940395355" value="0.475">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="Dispersal" T="DOUBLE" default="0.25" value="0.25">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <Param name="Pre-emphasis On" T="BOOL" default="1" value="1"/>
+        <ParamRange name="CNR" T="DOUBLE" default="0.36000001430511475" value="0.26">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamRange name="IF Bandwidth" T="DOUBLE" default="0.5" value="0.5">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Demodulator" T="FLOAT" default="0" value="1" storeChoices="0"/>
+        <ParamChoice name="Clamp" T="FLOAT" default="2" value="2" storeChoices="0"/>
+        <Param name="De-emphasis On" T="BOOL" default="1" value="1"/>
+        <ParamRange name="Video Bandwidth" T="DOUBLE" default="0.75" value="0.75">
+          <PhaseSourceStatic name="PhaseSourceStatic"/>
+        </ParamRange>
+        <ParamChoice name="Composite" T="FLOAT" default="0" value="0" storeChoices="0"/>
+      </Params>
+      <FFGLPlugin name="FFGLPlugin" uniqueId="DL01"/>
+    </RenderPass>
+  </RenderPass>
+</Preset>

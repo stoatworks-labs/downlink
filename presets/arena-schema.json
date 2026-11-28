@@ -1,0 +1,150 @@
+{
+  "SW Downlink": {
+    "uid": "DL01",
+    "kind": "effect",
+    "harvested_from": "Arena 7.29.0",
+    "params": [
+      {
+        "name": "Opacity",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0,
+        "drywet": true
+      },
+      {
+        "name": "Deviation",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.4749999940395355
+      },
+      {
+        "name": "Dispersal",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.25
+      },
+      {
+        "name": "Pre-emphasis On",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "name": "CNR",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.36000001430511475
+      },
+      {
+        "name": "Rain Fade",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Audio Fade",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.0
+      },
+      {
+        "name": "Audio",
+        "type": "choice",
+        "options": [
+          "Local",
+          "Composition",
+          "External"
+        ],
+        "default": "Composition",
+        "values": [
+          2.0,
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "IF Bandwidth",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.5
+      },
+      {
+        "name": "Noise Seed",
+        "type": "range",
+        "min": 0.0,
+        "max": 999.0,
+        "default": 1.0
+      },
+      {
+        "name": "Demodulator",
+        "type": "choice",
+        "options": [
+          "Discriminator",
+          "Threshold Ext."
+        ],
+        "default": "Discriminator",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Clamp",
+        "type": "choice",
+        "options": [
+          "Off",
+          "Slow",
+          "Good"
+        ],
+        "default": "Good",
+        "values": [
+          0.0,
+          1.0,
+          2.0
+        ],
+        "default_value": 2.0
+      },
+      {
+        "name": "De-emphasis On",
+        "type": "bool",
+        "default": true
+      },
+      {
+        "name": "Video Bandwidth",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 0.75
+      },
+      {
+        "name": "Composite",
+        "type": "choice",
+        "options": [
+          "PAL",
+          "Component"
+        ],
+        "default": "PAL",
+        "values": [
+          0.0,
+          1.0
+        ],
+        "default_value": 0.0
+      },
+      {
+        "name": "Mix",
+        "type": "range",
+        "min": 0.0,
+        "max": 1.0,
+        "default": 1.0
+      }
+    ]
+  }
+}

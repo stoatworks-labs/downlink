@@ -9,6 +9,9 @@
 
 		dltest --out /tmp/frame.png     a picture, on the test card
 		dltest --list                   every parameter, its kind, default and range
+		dltest --construct              the constructor takes microseconds and
+		                                touches no disk; the log folder is made
+		                                on the first line logged
 		dltest --names                  no display name the host would truncate
 		dltest --clock                  a six-day host clock makes the same rows
 		dltest --emphasis               F.405 met; pre- then de-emphasis flat
@@ -23,6 +26,10 @@
 		dltest --seed                   bit-identical noise for a seed and field,
 		                                at both rasters
 		dltest --resize                 a resize mid-run changes nothing after
+		dltest --glstate                a host's GL state is handed back as found
+		                                and does not reach the picture
+		dltest --hostclock              the unit vote on Resolume's millisecond
+		                                clock, each instant drawn three times
 		dltest --negative               every check above FAILS on a broken model
 		dltest --offline                every check that needs no GL
 		dltest --bench                  the render cost
@@ -37,6 +44,7 @@
 */
 
 #include "Controls.h"
+#include "Diag.h"
 #include "Downlink.h"
 #include "Link.h"
 #include "Shaders.h"
@@ -58,6 +66,9 @@
 #include <sstream>
 #include <string>
 #include <csignal>
+#include <dirent.h>
+#include <ftw.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -1648,6 +1659,376 @@ int runResize( int width, int height, const Hooks& = {} )
 }
 
 //---------------------------------------------------------------------------
+// --glstate: the host's GL state comes back as it was handed over, and none
+// of it reaches the picture.
+//
+// FFGL's rule is "default in, default out", and the SDK's Scoped* bindings
+// are built on it: every one clears to 0 on exit rather than restoring. The
+// fleet's rule, from Resolume Arena 7.29, is "hand back what was found". So
+// the host here hands over a state as far from default as one could: blending
+// on, culling the quad's face, a scissor over a quarter of the frame, depth on,
+// a program, a vertex array and an array buffer bound, a texture on each of
+// units 0-7 with unit 5 active, a pixel-unpack buffer bound, odd pixel-store
+// values, a clear colour. InitGL and two frames each must leave every one of
+// them as they found it, and the second frame must be the picture a default
+// state gives, byte for byte.
+//---------------------------------------------------------------------------
+struct GLSnapshot
+{
+	GLint viewport[ 4 ];
+	GLfloat clearColour[ 4 ];
+	GLboolean colourMask[ 4 ];
+	GLboolean blend, depthTest, cullFace, scissorTest;
+	GLint blendSrcRGB, blendDstRGB, blendSrcAlpha, blendDstAlpha, blendEqRGB, blendEqAlpha;
+	GLint program, vertexArray, arrayBuffer, drawFramebuffer, readFramebuffer, unpackBuffer;
+	GLint packAlignment, unpackAlignment, unpackRowLength;
+	GLint activeTexture;
+	GLint textures[ 8 ];
+
+	static GLSnapshot take()
+	{
+		GLSnapshot g{};
+		glGetIntegerv( GL_VIEWPORT, g.viewport );
+		glGetFloatv( GL_COLOR_CLEAR_VALUE, g.clearColour );
+		glGetBooleanv( GL_COLOR_WRITEMASK, g.colourMask );
+		g.blend       = glIsEnabled( GL_BLEND );
+		g.depthTest   = glIsEnabled( GL_DEPTH_TEST );
+		g.cullFace    = glIsEnabled( GL_CULL_FACE );
+		g.scissorTest = glIsEnabled( GL_SCISSOR_TEST );
+		glGetIntegerv( GL_BLEND_SRC_RGB, &g.blendSrcRGB );
+		glGetIntegerv( GL_BLEND_DST_RGB, &g.blendDstRGB );
+		glGetIntegerv( GL_BLEND_SRC_ALPHA, &g.blendSrcAlpha );
+		glGetIntegerv( GL_BLEND_DST_ALPHA, &g.blendDstAlpha );
+		glGetIntegerv( GL_BLEND_EQUATION_RGB, &g.blendEqRGB );
+		glGetIntegerv( GL_BLEND_EQUATION_ALPHA, &g.blendEqAlpha );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &g.program );
+		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &g.vertexArray );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &g.arrayBuffer );
+		glGetIntegerv( GL_DRAW_FRAMEBUFFER_BINDING, &g.drawFramebuffer );
+		glGetIntegerv( GL_READ_FRAMEBUFFER_BINDING, &g.readFramebuffer );
+		glGetIntegerv( GL_PIXEL_UNPACK_BUFFER_BINDING, &g.unpackBuffer );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &g.packAlignment );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &g.unpackAlignment );
+		glGetIntegerv( GL_UNPACK_ROW_LENGTH, &g.unpackRowLength );
+		glGetIntegerv( GL_ACTIVE_TEXTURE, &g.activeTexture );
+		for( int unit = 0; unit < 8; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &g.textures[ unit ] );
+		}
+		glActiveTexture( static_cast< GLenum >( g.activeTexture ) );
+		return g;
+	}
+
+	/// What differs from `found`, by name; empty when nothing does.
+	std::string differences( const GLSnapshot& found ) const
+	{
+		std::string out;
+		auto add = [ &out ]( bool same, const char* what ) {
+			if( !same )
+				out += std::string( out.empty() ? "" : ", " ) + what;
+		};
+		add( std::equal( viewport, viewport + 4, found.viewport ), "viewport" );
+		add( std::equal( clearColour, clearColour + 4, found.clearColour ), "clear colour" );
+		add( std::equal( colourMask, colourMask + 4, found.colourMask ), "colour mask" );
+		add( blend == found.blend, "blend enable" );
+		add( depthTest == found.depthTest, "depth test" );
+		add( cullFace == found.cullFace, "cull face" );
+		add( scissorTest == found.scissorTest, "scissor test" );
+		add( blendSrcRGB == found.blendSrcRGB && blendDstRGB == found.blendDstRGB && blendSrcAlpha == found.blendSrcAlpha
+		         && blendDstAlpha == found.blendDstAlpha,
+		     "blend function" );
+		add( blendEqRGB == found.blendEqRGB && blendEqAlpha == found.blendEqAlpha, "blend equation" );
+		add( program == found.program, "program" );
+		add( vertexArray == found.vertexArray, "vertex array" );
+		add( arrayBuffer == found.arrayBuffer, "array buffer" );
+		add( drawFramebuffer == found.drawFramebuffer, "draw framebuffer" );
+		add( readFramebuffer == found.readFramebuffer, "read framebuffer" );
+		add( unpackBuffer == found.unpackBuffer, "pixel-unpack buffer" );
+		add( packAlignment == found.packAlignment && unpackAlignment == found.unpackAlignment
+		         && unpackRowLength == found.unpackRowLength,
+		     "pixel store" );
+		add( activeTexture == found.activeTexture, "active texture unit" );
+		for( int unit = 0; unit < 8; ++unit )
+			if( textures[ unit ] != found.textures[ unit ] )
+				out += std::string( out.empty() ? "" : ", " ) + "unit " + std::to_string( unit ) + "'s texture";
+		return out;
+	}
+};
+
+struct DirtyHost
+{
+	GLuint program = 0, vertexArray = 0, arrayBuffer = 0, unpackBuffer = 0;
+	GLuint textures[ 8 ] = {};
+
+	DirtyHost()
+	{
+		const char* vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n";
+		const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+		program        = glCreateProgram();
+		for( const auto& stage : { std::make_pair( GL_VERTEX_SHADER, vs ), std::make_pair( GL_FRAGMENT_SHADER, fs ) } )
+		{
+			const GLuint sh = glCreateShader( stage.first );
+			glShaderSource( sh, 1, &stage.second, nullptr );
+			glCompileShader( sh );
+			glAttachShader( program, sh );
+			glDeleteShader( sh );
+		}
+		glLinkProgram( program );
+		glGenVertexArrays( 1, &vertexArray );
+		glGenBuffers( 1, &arrayBuffer );
+		glGenBuffers( 1, &unpackBuffer );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpackBuffer );
+		glBufferData( GL_PIXEL_UNPACK_BUFFER, 64, nullptr, GL_STREAM_DRAW );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		for( GLuint& t : textures )
+			t = makeTexture( 4, 4, GL_RGBA8, GL_UNSIGNED_BYTE );
+	}
+
+	/// Leave the context as a careless host might, drawing into `fbo`.
+	void apply( GLuint fbo, int width, int height ) const
+	{
+		glBindFramebuffer( GL_FRAMEBUFFER, fbo );
+		glViewport( 0, 0, width, height );
+		glClearColor( 0.25f, 0.5f, 0.75f, 0.125f );
+		glEnable( GL_BLEND );
+		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA );
+		glBlendEquationSeparate( GL_FUNC_ADD, GL_MAX );
+		glEnable( GL_DEPTH_TEST );
+		glEnable( GL_CULL_FACE );
+		glCullFace( GL_FRONT );
+		glEnable( GL_SCISSOR_TEST );
+		glScissor( 0, 0, std::max( 1, width / 2 ), std::max( 1, height / 2 ) );
+		glUseProgram( program );
+		glBindVertexArray( vertexArray );
+		glBindBuffer( GL_ARRAY_BUFFER, arrayBuffer );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, unpackBuffer );
+		glPixelStorei( GL_PACK_ALIGNMENT, 2 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 8 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 4096 );
+		for( int unit = 0; unit < 8; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, textures[ unit ] );
+		}
+		glActiveTexture( GL_TEXTURE5 );
+	}
+
+	/// Back to defaults, so nothing after this check inherits the mess.
+	static void tidy()
+	{
+		glDisable( GL_BLEND );
+		glBlendFunc( GL_ONE, GL_ZERO );
+		glBlendEquation( GL_FUNC_ADD );
+		glDisable( GL_DEPTH_TEST );
+		glDisable( GL_CULL_FACE );
+		glCullFace( GL_BACK );
+		glDisable( GL_SCISSOR_TEST );
+		glUseProgram( 0 );
+		glBindVertexArray( 0 );
+		glBindBuffer( GL_ARRAY_BUFFER, 0 );
+		glBindBuffer( GL_PIXEL_UNPACK_BUFFER, 0 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+		glPixelStorei( GL_UNPACK_ROW_LENGTH, 0 );
+		for( int unit = 7; unit >= 0; --unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, 0 );
+		}
+		glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+	}
+
+	~DirtyHost()
+	{
+		tidy();
+		glDeleteProgram( program );
+		glDeleteVertexArrays( 1, &vertexArray );
+		glDeleteBuffers( 1, &arrayBuffer );
+		glDeleteBuffers( 1, &unpackBuffer );
+		glDeleteTextures( 8, textures );
+	}
+};
+
+int runGLState( int width, int height, const Hooks& = {} )
+{
+	heading( "--glstate: the host's GL state comes back as it was found, and stays out of the picture" );
+	const int before = g_failures;
+	const Image card = buildCard( width, height );
+
+	//The picture a default state gives.
+	Image clean;
+	{
+		Session s;
+		if( !s.begin( width, height ) )
+			return 1;
+		s.render( 0, card );
+		s.render( 1, card );
+		clean = s.readBack();
+		s.end();
+	}
+
+	DirtyHost host;
+	Session s;
+	//begin() runs InitGL; the harness's own textures come first, made clean.
+	s.width  = width;
+	s.height = height;
+	s.allocate();
+	host.apply( s.outputFBO, width, height );
+	GLSnapshot found = GLSnapshot::take();
+	FFGLViewportStruct viewport = {};
+	viewport.width              = static_cast< FFUInt32 >( width );
+	viewport.height             = static_cast< FFUInt32 >( height );
+	const bool initialised      = s.plugin.InitGL( &viewport ) == FF_SUCCESS;
+	std::string changed         = GLSnapshot::take().differences( found );
+	checkNamed( "glstate InitGL", initialised && changed.empty(),
+	            changed.empty() ? "InitGL left every piece of the host's state as it found it"
+	                            : "InitGL changed the host's " + changed );
+
+	for( int frame = 0; frame < 2; ++frame )
+	{
+		//The clip, uploaded with a clean unpack state (it is the harness's, not
+		//the host's), then the mess, then the plugin.
+		DirtyHost::tidy();
+		const Image flipped = flipRows( card, width, height );
+		glBindTexture( GL_TEXTURE_2D, s.sourceTexture );
+		glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data() );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+		glBindFramebuffer( GL_FRAMEBUFFER, s.outputFBO );
+		glViewport( 0, 0, width, height );
+		glClear( GL_COLOR_BUFFER_BIT );
+		host.apply( s.outputFBO, width, height );
+		found = GLSnapshot::take();
+		s.plugin.SetClockScaleForTest( 1.0 );
+		s.plugin.SetTime( frame / 60.0 );
+		const bool drawn = s.plugin.ProcessOpenGL( &s.process ) == FF_SUCCESS;
+		changed          = GLSnapshot::take().differences( found );
+		checkNamed( frame == 0 ? "glstate first frame" : "glstate second frame", drawn && changed.empty(),
+		            changed.empty() ? fmt( "frame %d (%s) left every piece of the host's state as it found it", frame,
+		                                   frame == 0 ? "the signal buffers allocated" : "nothing allocated" )
+		                            : fmt( "frame %d changed the host's ", frame ) + changed );
+	}
+	DirtyHost::tidy();
+	const Image dirty = s.readBack();
+	s.end();
+	long differ = 0;
+	for( size_t i = 0; i < dirty.size() && i < clean.size(); ++i )
+		differ += dirty[ i ] != clean[ i ];
+	checkNamed( "glstate picture", !dirty.empty() && dirty.size() == clean.size() && differ == 0,
+	            fmt( "the frame drawn in the host's state against the frame drawn in a default one: %ld of %zu bytes differ",
+	                 differ, clean.size() ) );
+	return g_failures - before;
+}
+
+//---------------------------------------------------------------------------
+// --hostclock: the plugin's own unit vote, on Resolume's clock.
+//
+// Every other check declares the clock's unit through a test hook. Resolume
+// does not: it sends SetTime in MILLISECONDS (88,113,550 ms one minute after a
+// launch on Arena 7.29 for Mac), and draws each instant two or more times at
+// the same time (preview, output, thumbnails). This draws 20 instants paced
+// on the wall clock at 60 Hz, three times each at the same host time, with no
+// hook, once in milliseconds and once in seconds. The vote must settle within
+// 10 instants on the host's unit, every instant after that must show the field
+// that the host's time names (a unit stuck 1000x out would not), and the three
+// draws of each instant must be the same picture byte for byte: the plugin
+// keeps no state between frames, so a repeat draw cannot run anything fast.
+//---------------------------------------------------------------------------
+int runHostClock( int width, int height, const Hooks& = {} )
+{
+	heading( "--hostclock: Resolume's clock in milliseconds, each instant drawn three times" );
+	const int before = g_failures;
+	const Image card = buildCard( width, height );
+	constexpr int kInstants = 20, kDraws = 3, kSettleBy = 10;
+
+	for( const bool millis : { true, false } )
+	{
+		const char* unit = millis ? "ms" : "s";
+		Session s;
+		if( !s.begin( width, height ) )
+			return 1;
+		const Image flipped = flipRows( card, width, height );
+		glBindTexture( GL_TEXTURE_2D, s.sourceTexture );
+		glTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, flipped.data() );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+
+		const double baseSeconds = 88113.55;
+		int settledAt = -1, wrongAfter = 0, differBefore = 0, differAfter = 0;
+		int64_t lastExpected = 0, lastSeen = 0;
+		const auto start = std::chrono::steady_clock::now();
+		for( int k = 0; k < kInstants; ++k )
+		{
+			std::this_thread::sleep_until( start + std::chrono::microseconds( k * 1000000LL / 60 ) );
+			const double seconds = baseSeconds + k / 60.0;
+			const double sent    = millis ? seconds * 1000.0 : seconds;
+			Image first;
+			int differ = 0;
+			for( int d = 0; d < kDraws; ++d )
+			{
+				glBindFramebuffer( GL_FRAMEBUFFER, s.outputFBO );
+				glViewport( 0, 0, width, height );
+				glClear( GL_COLOR_BUFFER_BIT );
+				s.plugin.SetTime( sent );
+				s.plugin.ProcessOpenGL( &s.process );
+				const Image got = s.readBack();
+				if( d == 0 )
+					first = got;
+				else if( got != first )
+					++differ;
+			}
+			const int64_t expected = link::FieldIndex( seconds );
+			const int64_t seen     = s.plugin.RowTableForTest().field;
+			( settledAt < 0 && seen != expected ? differBefore : differAfter ) += differ;
+			if( settledAt < 0 && seen == expected )
+				settledAt = k;
+			else if( settledAt >= 0 && seen != expected )
+				++wrongAfter;
+			lastExpected = expected;
+			lastSeen     = seen;
+		}
+		s.end();
+		checkNamed( fmt( "hostclock %s settles", unit ), settledAt >= 0 && settledAt < kSettleBy,
+		            fmt( "SetTime in %s: on the host's field from instant %d (by %d); before it, the wall clock", unit,
+		                 settledAt, kSettleBy ) );
+		checkNamed( fmt( "hostclock %s holds", unit ), settledAt >= 0 && wrongAfter == 0,
+		            fmt( "every instant after: the field the host's time names (last %lld, wanted %lld); %d off", static_cast< long long >( lastSeen ),
+		                 static_cast< long long >( lastExpected ), wrongAfter ) );
+		checkNamed( fmt( "hostclock %s repeats", unit ), differBefore + differAfter == 0,
+		            fmt( "%d instants drawn %d times at one host time: %d repeat draws differ from the first while "
+		                 "the vote runs, %d after",
+		                 kInstants, kDraws, differBefore, differAfter ) );
+	}
+
+	//A host clock that never moves never votes. More than eight draws at one
+	//time is a stopped clock, not a repeat: the steady clock must run again.
+	{
+		Session s;
+		if( !s.begin( width, height ) )
+			return 1;
+		constexpr int kDrawsStopped = 30;
+		std::vector< int64_t > fields;
+		const auto start = std::chrono::steady_clock::now();
+		for( int d = 0; d < kDrawsStopped; ++d )
+		{
+			std::this_thread::sleep_until( start + std::chrono::microseconds( d * 1000000LL / 60 ) );
+			glBindFramebuffer( GL_FRAMEBUFFER, s.outputFBO );
+			glViewport( 0, 0, width, height );
+			s.plugin.SetTime( 88113550.0 );
+			s.plugin.ProcessOpenGL( &s.process );
+			fields.push_back( s.plugin.RowTableForTest().field );
+		}
+		s.end();
+		std::sort( fields.begin(), fields.end() );
+		const long distinct = std::unique( fields.begin(), fields.end() ) - fields.begin();
+		checkNamed( "hostclock stopped", distinct > 1,
+		            fmt( "one host time %d draws in a row, 60 Hz on the wall: %ld fields shown (the steady clock runs on "
+		                 "after %d repeats)",
+		                 kDrawsStopped, distinct, 8 ) );
+	}
+	return g_failures - before;
+}
+
+//---------------------------------------------------------------------------
 // --emphasis
 //
 // Offline: each network's response, from its truncated taps, against F.405's
@@ -1816,6 +2197,122 @@ int runClock( const Hooks& hooks = {} )
 	                 b.parity, worst, tol ) );
 	note( "field %lld at six days: the index is in double and only its parity reaches the shader",
 	      static_cast< long long >( b.field ) );
+	return g_failures - before;
+}
+
+//---------------------------------------------------------------------------
+// --construct: the constructor takes microseconds and touches no disk.
+//
+// Arena 7.29 deinitialises one instance on another thread while it creates
+// the next, and the SDK's prototype is deleted mid-instantiateGL if the
+// constructor is slow. The log used to make its folder from the constructor
+// with std::system( "mkdir -p '<path>'" ): a fork and a shell, milliseconds,
+// and a quote in the path broke the command. The log is armed once per
+// process, so only the FIRST construction shows what it costs: main runs
+// this before any other mode.
+//
+// Twenty constructions, the slowest under 2 ms, with DOWNLINK_LOG_DIR naming
+// a folder that must not appear. The shell took 5.5-6.2 ms on an M4 Max; the
+// constructor without it takes 17-140 us there (the most on the first run
+// after a link). 2 ms leaves a slow CI runner room on both sides. Then the log is pointed at a folder with a
+// quote in its name and one line is logged, as InitGL logs its first: that
+// line must make the folder and land in the file, after the build line.
+//---------------------------------------------------------------------------
+int removeEntry( const char* path, const struct stat*, int, struct FTW* )
+{
+	return std::remove( path );
+}
+
+bool folderIsEmpty( const std::string& path )
+{
+	DIR* dir = opendir( path.c_str() );
+	if( dir == nullptr )
+		return false;
+	bool empty = true;
+	while( const dirent* e = readdir( dir ) )
+		if( std::strcmp( e->d_name, "." ) != 0 && std::strcmp( e->d_name, ".." ) != 0 )
+			empty = false;
+	closedir( dir );
+	return empty;
+}
+
+/// The text of the one downlink.*.log in `folder`, or "" if there is none.
+std::string logText( const std::string& folder )
+{
+	DIR* dir = opendir( folder.c_str() );
+	if( dir == nullptr )
+		return {};
+	std::string text;
+	while( const dirent* e = readdir( dir ) )
+	{
+		const std::string name = e->d_name;
+		if( name.rfind( "downlink.", 0 ) == 0 && name.size() > 4 && name.compare( name.size() - 4, 4, ".log" ) == 0 )
+		{
+			std::ifstream in( folder + "/" + name );
+			std::stringstream ss;
+			ss << in.rdbuf();
+			text = ss.str();
+		}
+	}
+	closedir( dir );
+	return text;
+}
+
+int runConstruct()
+{
+	heading( "--construct: the constructor takes microseconds and touches no disk" );
+	const int before = g_failures;
+
+	const char* tmp           = std::getenv( "TMPDIR" );
+	const std::string pattern = std::string( tmp && *tmp ? tmp : "/tmp" ) + "/dltest-construct-XXXXXX";
+	std::vector< char > name( pattern.begin(), pattern.end() );
+	name.push_back( '\0' );
+	if( mkdtemp( name.data() ) == nullptr )
+	{
+		checkNamed( "construct", false, "cannot make a temporary folder" );
+		return g_failures - before;
+	}
+	const std::string base = name.data();
+
+	const std::string unwanted = base + "/constructor";
+	setenv( "DOWNLINK_LOG_DIR", unwanted.c_str(), 1 );
+	constexpr int kConstructions = 20;
+	constexpr double kLimitUs    = 2000.0;
+	double first = 0.0, worst = 0.0, total = 0.0;
+	for( int i = 0; i < kConstructions; ++i )
+	{
+		const auto start = std::chrono::steady_clock::now();
+		auto* plugin     = new Downlink();
+		const auto end   = std::chrono::steady_clock::now();
+		delete plugin;
+		const double us = std::chrono::duration< double, std::micro >( end - start ).count();
+		if( i == 0 )
+			first = us;
+		worst = std::max( worst, us );
+		total += us;
+	}
+	checkNamed( "construct time", worst < kLimitUs,
+	            fmt( "the first construction %.0f us, the slowest of %d %.0f us, mean %.0f us (limit %.0f us)", first,
+	                 kConstructions, worst, total / kConstructions, kLimitUs ) );
+	const bool untouched = folderIsEmpty( base );
+	checkNamed( "construct disk", untouched,
+	            untouched ? "nothing was created under the log folder: the constructor touched no disk"
+	                      : "the constructor CREATED the log folder -- it did file-system work" );
+
+	//The first line logged, as InitGL's is: the folder, quote and all, made
+	//then, with the build line ahead of it.
+	const std::string quoted = base + "/it's a log/downlink";
+	setenv( "DOWNLINK_LOG_DIR", quoted.c_str(), 1 );
+	diag::info( "dltest --construct: the first line" );
+	const std::string text = logText( quoted );
+	const size_t build     = text.find( "plugin loaded build=" );
+	const size_t line      = text.find( "dltest --construct: the first line" );
+	checkNamed( "construct log", build != std::string::npos && line != std::string::npos && build < line,
+	            text.empty() ? "the first line logged did NOT reach a log in a folder named \"it's a log\""
+	                         : "the first line logged made the folder \"it's a log\" and landed after the build line" );
+
+	unsetenv( "DOWNLINK_LOG_DIR" );
+	nftw( base.c_str(), removeEntry, 16, FTW_DEPTH | FTW_PHYS );
 	return g_failures - before;
 }
 
@@ -2224,8 +2721,8 @@ void usage()
 		"  --audio L         feed a synthetic spectrum at level L (0..1)\n"
 		"  --set \"Name=V\"    set a parameter by display name (0..1 sliders; option index)\n"
 		"  --list            every parameter, kind, default and range\n"
-		"  --names --clock --emphasis --clicks --polarity --threshold --dispersal\n"
-		"  --identity --seed --resize --negative\n"
+		"  --construct --names --clock --emphasis --clicks --polarity --threshold --dispersal\n"
+		"  --identity --seed --resize --glstate --hostclock --negative\n"
 		"                    the checks; see the header of this file\n"
 		"  --offline         every check that needs no GL context\n"
 		"  --allow-no-gl     with GL checks: SKIP loudly, not FAIL, when there is no context\n"
@@ -2334,16 +2831,26 @@ int main( int argc, char** argv )
 		std::vector< std::string > expanded;
 		for( const std::string& m : modes )
 			if( m == "--offline" )
-				for( const char* o : { "--names", "--clock", "--emphasis-offline", "--rice", "--negative-offline" } )
+				for( const char* o :
+				     { "--construct", "--names", "--clock", "--emphasis-offline", "--rice", "--negative-offline" } )
 					expanded.push_back( o );
 			else
 				expanded.push_back( m );
-		modes = expanded;
+		//--construct first, whatever the order asked: the log is armed once
+		//per process, so only the process's first construction can show it.
+		modes.clear();
+		if( std::find( expanded.begin(), expanded.end(), "--construct" ) != expanded.end() )
+			modes.push_back( "--construct" );
+		for( const std::string& m : expanded )
+			if( m != "--construct" )
+				modes.push_back( m );
 
 		bool needGL = false;
 		for( const std::string& m : modes )
 		{
-			if( m == "--names" )
+			if( m == "--construct" )
+				runConstruct();
+			else if( m == "--names" )
 				runNames();
 			else if( m == "--clock" )
 				runClock();
@@ -2359,7 +2866,8 @@ int main( int argc, char** argv )
 				             "   were only compiled, by glslc.\n" );
 			}
 			else if( m == "--emphasis" || m == "--clicks" || m == "--polarity" || m == "--threshold" || m == "--dispersal"
-			         || m == "--identity" || m == "--seed" || m == "--resize" || m == "--negative" )
+			         || m == "--identity" || m == "--seed" || m == "--resize" || m == "--glstate" || m == "--hostclock"
+			         || m == "--negative" )
 				needGL = true;
 			else
 			{
@@ -2401,6 +2909,10 @@ int main( int argc, char** argv )
 						runSeed( width, height );
 					else if( m == "--resize" )
 						runResize( width, height );
+					else if( m == "--glstate" )
+						runGLState( width, height );
+					else if( m == "--hostclock" )
+						runHostClock( width, height );
 					else if( m == "--negative" )
 					{
 						runNegativeCases( offlineNegatives() );

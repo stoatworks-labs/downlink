@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 
 project(Downlink
-    VERSION 0.1.0
+    VERSION 0.1.1
     LANGUAGES CXX
 )
 
@@ -71,6 +71,7 @@ add_library(downlink_core OBJECT
     source/Diag.h
     source/Diag.cpp
     source/Controls.h
+    source/GLState.h
     source/Link.h
     source/Link.cpp
     source/PassBuffer.h
@@ -79,12 +80,21 @@ add_library(downlink_core OBJECT
     source/Shaders.cpp
     source/Downlink.h
     source/Downlink.cpp
+    source/ArenaPresets.h
+    source/ArenaPresets.cpp
 )
 
 target_include_directories(downlink_core PUBLIC source)
 target_link_libraries(downlink_core PUBLIC ffgl::sdk)
 target_compile_definitions(downlink_core PUBLIC DOWNLINK_VERSION="${PROJECT_VERSION}")
 set_target_properties(downlink_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Arena-native presets (presets/arena/**.xml, built by arena_presets.py),
+# written into Resolume's preset folder on first load under a ledger keyed by
+# DL01. See source/ArenaPresets.h.
+# Anywhere but Resolume it writes nothing.
+include(cmake/ArenaPresets.cmake)
+arena_presets_embed(downlink_core "${CMAKE_CURRENT_SOURCE_DIR}/presets/arena" DL01)
 
 find_package(Threads REQUIRED)
 target_link_libraries(downlink_core PUBLIC Threads::Threads)

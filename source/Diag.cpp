@@ -7,6 +7,8 @@
 
 #if defined( _WIN32 )
 	#include <windows.h>
+#else
+	#include <sys/stat.h>
 #endif
 
 namespace downlink::diag
@@ -17,7 +19,8 @@ constexpr const char* kAppName = "downlink";
 
 std::mutex g_mutex;
 std::string g_path;
-bool g_ready = false;
+bool g_ready  = false;//init() has run: the plugin wants a log
+bool g_opened = false;//the folder is made and the path fixed (the first line)
 
 std::string environmentVariable( const char* name )
 {
@@ -55,6 +58,11 @@ std::string logDirectory()
 #endif
 }
 
+/// Make the log folder with mkdir(2), one component at a time. This was
+/// `std::system( "mkdir -p '<path>'" )`, from the plugin's constructor: a
+/// fork and a shell, 3-8 ms on a host that creates an instance on one thread
+/// while it deletes the last on another, and a path with a quote in it (a
+/// $HOME of /Users/o'brien) broke the command and lost the log.
 void createDirectories( const std::string& path )
 {
 #if defined( _WIN32 )
@@ -67,8 +75,10 @@ void createDirectories( const std::string& path )
 	}
 	CreateDirectoryA( path.c_str(), nullptr );
 #else
-	std::string command = "mkdir -p '" + path + "'";
-	(void)std::system( command.c_str() );
+	for( size_t i = 1; i < path.size(); ++i )
+		if( path[ i ] == '/' )
+			(void)::mkdir( path.substr( 0, i ).c_str(), 0755 );
+	(void)::mkdir( path.c_str(), 0755 );
 #endif
 }
 
@@ -86,12 +96,8 @@ std::string timestamp( const char* format )
 	return buffer;
 }
 
-void write( const char* level, const std::string& message )
+void appendLine( const char* level, const std::string& message )
 {
-	std::lock_guard<std::mutex> lock( g_mutex );
-	if( !g_ready )
-		return;
-
 	// Opened and closed per line rather than held open. An effect logs a
 	// handful of lines per session, and a plugin holding a file handle open
 	// for the life of the host is a worse trade than the open() cost. It also
@@ -102,15 +108,18 @@ void write( const char* level, const std::string& message )
 	file << timestamp( "%Y-%m-%dT%H:%M:%S" ) << " " << level << " " << kAppName << ": " << message
 		 << std::endl;
 }
-} // namespace
 
-void init()
+void write( const char* level, const std::string& message )
 {
-	{
-		std::lock_guard<std::mutex> lock( g_mutex );
-		if( g_ready )
-			return;
+	std::lock_guard<std::mutex> lock( g_mutex );
+	if( !g_ready )
+		return;
 
+	// The folder and the file are found on the FIRST line, not in init():
+	// init() runs in the plugin's constructor, and a constructor has to take
+	// microseconds and touch no disk. The first line is InitGL's.
+	if( !g_opened )
+	{
 		const std::string directory = logDirectory();
 		createDirectories( directory );
 #if defined( _WIN32 )
@@ -118,10 +127,18 @@ void init()
 #else
 		g_path = directory + "/" + kAppName + "." + timestamp( "%Y-%m-%d" ) + ".log";
 #endif
-		g_ready = true;
+		g_opened = true;
+		appendLine( "INFO ", std::string( "plugin loaded build=" ) + __DATE__ + " " + __TIME__ );
 	}
+	appendLine( level, message );
+}
+} // namespace
 
-	info( std::string( "plugin loaded build=" ) + __DATE__ + " " + __TIME__ );
+void init()
+{
+	// Nothing here touches the disk: see write().
+	std::lock_guard<std::mutex> lock( g_mutex );
+	g_ready = true;
 }
 
 void info( const std::string& message )
