@@ -138,7 +138,7 @@ in `source/Link.*`, or any check's tolerance.
   an `oxbow` load. The Windows CI build of v0.1.0 passed the Arena gate
   9 of 9 on win-lab (Arena 7.27.1, llvmpipe) on 2026-09-24; Deviation, Dispersal and
   IF Bandwidth read inconclusive there, and Audio and Audio Fade went untested, because
-  win-lab has no sound device. v0.1.1 on Windows: WINDOWS_PENDING.
+  win-lab has no sound device. v0.1.1 on Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 21 controls as declared, 12 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly.
 - **The browser demo's CPU half is a port and nothing checks it.** `demo/plugin.js`
   re-implements `Link.cpp`, the conversions in `Controls.h` and `Downlink.cpp`'s
   `resolve()`, clock voting and uniforms in JavaScript. `check_shaders.py` covers the

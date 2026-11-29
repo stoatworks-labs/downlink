@@ -15,7 +15,7 @@ macOS `.bundle` and a Windows `.dll`. MIT, public at
 the constructor off the disk, hands the host's GL state back as found, holds the
 pre-vote clock over repeat draws, and carries six Arena-native presets. On macOS,
 Resolume has only checked those presets (Arena 7.29); v0.1.1 on Windows:
-WINDOWS_PENDING.
+this release's build passed the same gate (Arena 7.27.1, software rendering): all 21 controls as declared, 12 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly.
 
 Built 2026-09-23 in one session from `~/Projects/resolume/specs/SPEC-downlink.md`,
 the brief and its addendum. Templates: old-cathode for the PAL encoder, decoder and
@@ -516,7 +516,7 @@ rasters and its Arena presets step.
   it and lose 13–36% of the clicks (see `--rice`).
 - **Windows has only met a software renderer.** CI builds it on GitHub, and Arena on
   win-lab's llvmpipe is the one host it has run in; that says nothing about a GPU or
-  about speed. v0.1.1 on Windows: WINDOWS_PENDING.
+  about speed. v0.1.1 on Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 21 controls as declared, 12 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly.
 - **Every repeat draw still runs the whole 3–9 ms GPU chain**, so Resolume's two or more
   draws per instant multiply the cost. Caching on host time would cut that, but could
   show a stale picture if the input differs between draws at one time; left alone.

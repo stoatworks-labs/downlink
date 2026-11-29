@@ -6,7 +6,7 @@
 > API, and each was drawn there as a still, never watched moving. Otherwise on macOS it's loaded
 > by [oxbow](https://github.com/stoatworks-labs/oxbow), which is a proper FFGL host but isn't
 > Resolume. On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1
-> with every control as declared, on software rendering; v0.1.1 on Windows: WINDOWS_PENDING. The
+> with every control as declared, on software rendering; v0.1.1 on Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 21 controls as declared, 12 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly. The
 > satellite link is measured rather than taken on trust: an offline harness drives the real
 > plugin class and the real shaders it runs, and checks each claim against a closed form. The
 > clicks counted in the discriminator's own output land on the predicted rate at four
@@ -229,7 +229,7 @@ Bandwidth read inconclusive, because the link's noise changes every frame, and t
 two audio controls, Audio and Audio Fade, couldn't be tested, because win-lab has no
 sound device. Software rendering says nothing about a GPU or about speed.
 
-v0.1.1 on Windows: WINDOWS_PENDING.
+v0.1.1 on Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 21 controls as declared, 12 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly.
 
 ### In Resolume, on macOS
 

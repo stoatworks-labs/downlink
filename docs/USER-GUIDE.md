@@ -39,7 +39,7 @@ captured from Resolume. CNR 7.5 dB, just under the knee, with the defaults other
 > Arena 7.27.1, with every control matching what the plugin declares, but that was on software
 > rendering, so it says nothing about a GPU. The two controls that follow the music, Audio and
 > Audio Fade, couldn't be tried there, because the test machine has no sound device. v0.1.1 on
-> Windows: WINDOWS_PENDING. Try it on a spare layer before you put it in a show.
+> Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 21 controls as declared, 12 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly. Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
 
@@ -391,7 +391,7 @@ effect, and a home folder with an apostrophe in its name no longer stops the log
 - **On macOS, Resolume has only checked the presets** (Arena 7.29: listed, recalled exactly, and
   drawn as stills), and nothing has driven the controls in a show. On Windows v0.1.0 loads and
   renders in Arena, on software rendering, with every control as declared; v0.1.1 on Windows:
-  WINDOWS_PENDING. I haven't tested how 15 controls in four groups read in the inspector on a
+  this release's build passed the same gate (Arena 7.27.1, software rendering): all 21 controls as declared, 12 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly. I haven't tested how 15 controls in four groups read in the inspector on a
   Mac, how the audio input is routed, what Resolume's 64 audio bins hold, or what a long
   session's clock does.
 - **The receiver is one design.** The IF is Gaussian rather than any real SAW filter. Threshold
