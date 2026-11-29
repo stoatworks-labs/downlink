@@ -33,15 +33,15 @@ otherwise: PAL, 13.5 MHz/V, a 27 MHz IF, Clamp Good.</sub>
 
 ## Download
 
-**[v0.1.0](https://github.com/stoatworks-labs/downlink/releases/tag/v0.1.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.1](https://github.com/stoatworks-labs/downlink/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`downlink-0.1.0-macos-universal.dmg`](https://github.com/stoatworks-labs/downlink/releases/download/v0.1.0/downlink-0.1.0-macos-universal.dmg) | 243 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`downlink-macos-universal.zip`](https://github.com/stoatworks-labs/downlink/releases/latest/download/downlink-macos-universal.zip) | 202 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`downlink-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/downlink/releases/download/v0.1.1/downlink-0.1.1-macos-universal.dmg) | 285 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`downlink-macos-universal.zip`](https://github.com/stoatworks-labs/downlink/releases/latest/download/downlink-macos-universal.zip) | 238 KB |
 
 </details>
 
@@ -50,8 +50,8 @@ otherwise: PAL, 13.5 MHz/V, a 27 MHz IF, Clamp Good.</sub>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`downlink-0.1.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/downlink/releases/download/v0.1.0/downlink-0.1.0-windows-x86_64-setup.exe) | 229 KB |
-| x64 · .zip archive | [`downlink-windows-x86_64.zip`](https://github.com/stoatworks-labs/downlink/releases/latest/download/downlink-windows-x86_64.zip) | 123 KB |
+| x64 · .exe installer | [`downlink-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/downlink/releases/download/v0.1.1/downlink-0.1.1-windows-x86_64-setup.exe) | 274 KB |
+| x64 · .zip archive | [`downlink-windows-x86_64.zip`](https://github.com/stoatworks-labs/downlink/releases/latest/download/downlink-windows-x86_64.zip) | 149 KB |
 
 </details>
 
