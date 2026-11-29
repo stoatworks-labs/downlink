@@ -1,10 +1,12 @@
 # downlink
 
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
-> (Anthropic), directed and reviewed by a human author. It has **never been loaded into
-> Resolume on macOS**, where it's loaded by [oxbow](https://github.com/stoatworks-labs/oxbow),
-> which is a proper FFGL host but isn't Resolume. On Windows, a build of v0.1.0 loads, registers
-> and renders in Resolume Arena 7.27.1 with every control as declared, on software rendering. The
+> (Anthropic), directed and reviewed by a human author. On macOS, **Resolume has only checked
+> its presets**: in Arena 7.29 all six are listed and each recalls exactly through Arena's REST
+> API, and each was drawn there as a still, never watched moving. Otherwise on macOS it's loaded
+> by [oxbow](https://github.com/stoatworks-labs/oxbow), which is a proper FFGL host but isn't
+> Resolume. On Windows, a build of v0.1.0 loads, registers and renders in Resolume Arena 7.27.1
+> with every control as declared, on software rendering; v0.1.1 on Windows: WINDOWS_PENDING. The
 > satellite link is measured rather than taken on trust: an offline harness drives the real
 > plugin class and the real shaders it runs, and checks each claim against a closed form. The
 > clicks counted in the discriminator's own output land on the predicted rate at four
@@ -135,9 +137,47 @@ The defaults are a full-transponder PAL link a little under par: 13.5 MHz/V, 2 M
 dispersal, a 27 MHz IF, 9 dB CNR, a good clamp. The picture's clean apart from a few
 dozen sparklies a field. Pull CNR down 2 dB and they take over.
 
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu (the dropdown at the top of the effect's panel) has
+six for SW Downlink. Downlink has no Preset control of its own, so all six live only in that
+menu. Each one is the default link with a change or two:
+
+- **Clean Feed**: CNR 12.5 dB, above the knee. Fine coloured grain and no sparklies.
+- **Sparklies**: CNR 7.5 dB, the classic marginal dish.
+- **Storm**: CNR 5 dB through a wider 31.5 MHz IF. The picture torn into streaks.
+- **Threshold Extension**: CNR 6.5 dB with Demodulator on Threshold Ext. Almost clean, where
+  the plain discriminator would be full of sparklies.
+- **Component Sparklies**: CNR 7 dB with Composite on Component, so the sparklies come out
+  coloured. It costs about twice the GPU time.
+- **Cheap Receiver (flicker)**: CNR 8 dB with Clamp on Slow. **The whole frame lifts and
+  drops at the field rate**: treat it as you would a strobe on a big screen. The name says
+  so on purpose.
+
+There's nothing to install: the first time Arena or Avenue loads the effect, it writes them
+into `Documents/Resolume Arena/Presets/Video Effects/SW Downlink/` (Avenue's own folder in
+Avenue) before Resolume reads that folder. Loaded anywhere but Resolume, it writes nothing.
+They set the uplink, the link's CNR and IF and the receiver, and leave Mix, Rain Fade, Audio
+Fade, Audio, Noise Seed and Arena's Opacity alone: Rain Fade and Audio Fade are for riding on
+top of a preset, and the seed is what keeps two layers' noise apart. Downlink only replaces a
+preset it wrote and you haven't changed: edit one and yours stays, delete one and it stays
+gone. Delete the `SW Downlink` folder to get all six back, or set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
 ## Status
 
-**v0.1.0, 23 September 2026, and still early days.**
+**v0.1.1, and still early days.** v0.1.0 came out on 23 September 2026. v0.1.1 adds the
+presets above, and:
+
+- Adding SW Downlink no longer runs a shell command while Resolume creates the effect (about
+  6 ms, on the thread where Arena is tearing down the previous instance). The log folder is
+  made the first time there is something to log, and a home folder with an apostrophe in its
+  name no longer loses the log.
+- SW Downlink hands Resolume's OpenGL state back exactly as it found it, and draws its own
+  passes with blending, culling and scissoring off, whatever the host left on. No symptom has
+  been reported in Arena; this is a precaution, proven in the harness.
+- For the first few frames after the effect is added, the preview and the output could show
+  different noise. They now agree.
 
 ### Measured offline, on macOS
 
@@ -154,6 +194,10 @@ universal Release build, running every check at two rasters, 320×180 and
 | `--dispersal` | with Clamp Off every pixel of a flat grey within **1.8e-5** of the triangle (tolerance 1.1e-4); Slow within 6.0e-4 of a first-order lag (tolerance 1.35e-3); Good within 1.4e-6, its residual 1.7e-3 under the 2.1e-3 per-line bound |
 | `--identity` | a noiseless component link returns four saturated quadrants to the same 8-bit code (worst 0; one code allowed) away from the edges |
 | `--seed`, `--resize` | the noise is bit-identical for a seed and field, and at both rasters; another seed or field differs; a resize mid-run leaves nothing behind |
+| `--construct` | from v0.1.1: twenty constructions, the slowest under 2 ms (17–166 µs here; v0.1.0's first took 5.5–6.2 ms), creating no folder; a log folder with a quote in its name is made by the first line logged, after the build line |
+| `--glstate` | from v0.1.1: a host state as far from the default as a host could make it (blending, culling, a scissor, depth, a program and buffers bound, textures on eight units with unit 5 active, a pixel-unpack buffer, odd pixel-store values, a clear colour) comes back unchanged after InitGL and two frames, and the second frame is the picture a default state gives, byte for byte. Under v0.1.0, 209,555 of 230,400 bytes differed at 320×180, and with an unpack buffer bound every buffer allocation failed |
+| `--hostclock` | from v0.1.1: on a millisecond clock and on a seconds one, with no unit declared, each instant drawn three times as Resolume does: the vote settles at instant 4 on the host's unit, every instant after shows the field the host's time names, and the three draws of each instant are byte-identical. Under v0.1.0, 5 to 8 of the 8 repeat draws before the vote settled showed a different picture, and none after |
+| Arena presets | from v0.1.1: the preset XML compiled into the plugin is exactly what `presets/arena.json` says |
 | `--negative` | eight broken models, each failing the check that should catch it: a float clock, a pre-emphasis pole off F.405, a linearised discriminator (no clicks), the noise rotated the wrong way, the Slow clamp's time constant skipped, a de-emphasis pole off, a receiver wrong about the deviation (twice) |
 | mutation | one character of the shipped link shader (`1.0 + m.x` to `1.0 - m.x`, which reflects the noise) was caught by `--polarity` alone, at both rasters, then reverted |
 | `tools/sweep.py` | all **14** swept controls measurably change the picture |
@@ -185,11 +229,20 @@ Bandwidth read inconclusive, because the link's noise changes every frame, and t
 two audio controls, Audio and Audio Fade, couldn't be tested, because win-lab has no
 sound device. Software rendering says nothing about a GPU or about speed.
 
+v0.1.1 on Windows: WINDOWS_PENDING.
+
+### In Resolume, on macOS
+
+**Resolume Arena 7.29**: v0.1.1 loads, and every one of the six presets is
+listed under SW Downlink and recalls exactly the values `presets/arena.json` asks for, read
+back through Arena's REST API. Each was drawn there as a still; none was watched moving.
+That's all Resolume has checked on a Mac.
+
 ### Not established
 
-It has **never been loaded into Resolume on macOS**. Everything above the Windows
-section was compiled, rendered and measured offline against the real plugin class in
-a headless CGL context, plus an `oxbow` load. Still untested:
+Apart from that preset check, everything above the Windows section was compiled, rendered
+and measured offline against the real plugin class in a headless CGL context, plus an
+`oxbow` load. Still untested:
 
 - how 15 controls in four groups, one of them the audio input, look in Arena's
   inspector on a Mac
@@ -236,6 +289,7 @@ clock:
 ./build/dltest --emphasis --clicks --polarity          # the link
 ./build/dltest --threshold --dispersal --identity
 ./build/dltest --seed --resize --size 320x180          # the picture, at another raster
+./build/dltest --glstate --hostclock                   # what a host needs: its GL state, its clock
 ./build/dltest --negative                              # and the checks can fail
 ./build/dltest --bench                                 # 720p to 4K, and per pass
 python3 tools/sweep.py                                 # no control is silently dead
@@ -245,6 +299,11 @@ tools/verify.sh                                        # all of it, on a fresh u
 Every check takes `--size`, so run them at 320×180 as well as whatever raster you care
 about. `--pipe` takes raw RGBA frames on stdin and writes them to stdout, with an
 optional cue sheet, for rendering footage through the plugin's own shaders.
+
+The presets in Resolume's menu are written down by hand in `presets/arena.json`.
+`arena_presets.py build .`, from the fleet's preset kit (stoatworks-backend/resolume-presets),
+turns that into the XML under `presets/arena/`, which is committed and compiled into the
+plugin, and `tools/verify.sh` checks the XML is still what the JSON says.
 
 See [`CLAUDE.md`](CLAUDE.md) for the full command reference and
 [`AGENTS.md`](AGENTS.md) for the model, the derivation and the traps.

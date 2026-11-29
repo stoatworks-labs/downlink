@@ -33,8 +33,9 @@ in `source/Link.*`, or any check's tolerance.
 ## Verify
 - The demo's shaders are still the plugin's: `python3 demo/tools/check_shaders.py`
 - Everything: `tools/verify.sh` (a fresh universal build, the shaders through glslc,
-  the offline checks, every GL check at 320x180 AND 1280x720, the pipe, the sweep,
-  the bench, the bundle; about three minutes on a quiet machine)
+  the offline checks, every GL check at 320x180 AND 1280x720 (`--glstate` and
+  `--hostclock` among them), the pipe, the sweep, the bench, the bundle, the Arena
+  presets; about three minutes on a quiet machine)
 - The shaders alone: `tools/check-shaders.sh build/dltest` (needs `brew install shaderc`)
 - F.405 met; pre- then de-emphasis flat: `./build/dltest --emphasis`
 - Click counts against the sampled discriminator's exact rate, and Rice at 64x:
@@ -45,9 +46,19 @@ in `source/Link.*`, or any check's tolerance.
 - A clean link returns the input: `./build/dltest --identity`
 - The noise is ( seed, field ) only: `./build/dltest --seed`
 - A resize mid-run leaves nothing: `./build/dltest --resize`
+- A host's GL state handed back as found (blend, cull, scissor, depth, program, buffers,
+  eight texture units with unit 5 active, an unpack buffer, pixel store, clear colour),
+  and none of it in the picture: `./build/dltest --glstate`
+- No unit hook, Resolume's way: the vote settles on a millisecond and a seconds clock,
+  each instant drawn three times byte-identical, a stopped clock: `./build/dltest --hostclock`
 - The checks can fail: `./build/dltest --negative`
-- Everything with no GL (what CI runs first): `./build/dltest --offline`
-  (`--names --clock --emphasis-offline --rice --negative-offline`)
+- The constructor takes microseconds (the slowest of 20 under 2 ms) and touches no disk;
+  the first line logged makes the folder, through a quote: `./build/dltest --construct`.
+  It must be the first construction in its process, so `main` runs it before any other
+  mode; it is offline and opens `--offline`
+- Everything with no GL (what CI runs first): `./build/dltest --offline`, 16 checks
+  (`--construct --names --clock --emphasis-offline --rice --negative-offline`). CI's
+  runner now holds the 2 ms construct limit too; watch for flakes there
 - CI's GL step: add `--allow-no-gl`, which SKIPs loudly when there is no context
 - Apple's software renderer on a Mac with a GPU: `DLTEST_RENDERER=software`. CI's runner
   falls back to it, and it is far too slow for the link: CI runs only `--emphasis
@@ -56,6 +67,29 @@ in `source/Link.*`, or any check's tolerance.
 - No dead controls: `python3 tools/sweep.py --binary build/dltest` (`--size WxH`, `--jobs N`)
 - Render cost and per-pass GPU time: `./build/dltest --bench` (`--bench-frames N`)
 - What a host sees: `~/Projects/resolume/oxbow/build/oxbow probe build-universal/Downlink.bundle`
+- The Arena presets' XML is current: verify.sh's "Arena presets" step, which runs
+  `arena_presets.py build . --check` (kit path overridable with `ARENA_PRESETS_KIT`;
+  skipped loudly without the backend checkout)
+
+## Arena presets
+- Six, Arena-only (no Preset control): Clean Feed, Sparklies, Storm, Threshold
+  Extension, Component Sparklies, Cheap Receiver (flicker). Ledger key `DL01`.
+- `presets/arena.json` is **edited by hand**: values as Arena's REST API shows them
+  (0..1 sliders, options by name, booleans true/false). Each preset writes all ten of
+  Deviation, Dispersal, Pre-emphasis On, CNR, IF Bandwidth, Demodulator, Clamp,
+  De-emphasis On, Video Bandwidth and Composite. `keep` = Mix, Rain Fade, Audio Fade,
+  Audio, Noise Seed, Opacity.
+- **Keep "(flicker)" in the last name.** Clamp Slow lifts and drops the whole frame at
+  field rate, and the guide treats it like a strobe.
+- Then `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  writes `presets/arena/**.xml`. Commit the XML: the build only embeds it
+  (`cmake/ArenaPresets.cmake`). verify.sh's "Arena presets" step fails if it's stale.
+- `presets/arena-schema.json` is `arena_presets.py harvest`, against a running Arena;
+  redo it when a control changes. `check` and `shots` need Arena restarted on the new
+  build (it reads the preset folder once, at startup).
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by the kit's
+  `sync.sh`; edit the master. The constructor calls `installBundled`, which writes only
+  inside Arena/Avenue, once per process.
 
 ## Notes
 - **The link is GPU code, per link sample, in parallel.** The link library
@@ -73,6 +107,17 @@ in `source/Link.*`, or any check's tolerance.
   so `--negative` can break the model, not the check.
 - **The Slow clamp's history is computed, not remembered**: 576 rows before row 0 come
   from the row table in closed form. The plugin keeps no picture between frames.
+- **Until the unit vote settles (about 4 instants) the plugin runs on its own steady
+  clock, held over repeat draws** (`kRepeatRaw 0.0005`, `kMaxRepeats 8`; more than 8 in
+  a row is a stopped clock and it runs again). Read fresh on every call, Resolume's
+  preview and output showed different fields. The demo carries the same change.
+- **`HostGLState` (`source/GLState.h`)** wraps InitGL and ProcessOpenGL: saves the
+  host's state, puts it back, and draws with blend, depth, cull and scissor off. A
+  host-bound `GL_PIXEL_UNPACK_BUFFER` makes `glTexImage2D( nullptr )` read from that
+  buffer, so every PassBuffer allocation failed and nothing drew: the guard unbinds it.
+- **The constructor touches no disk.** `diag::init()` only arms the log; the first line
+  logged makes the folder with mkdir(2). The log is armed once per process. Inside
+  Arena/Avenue the first constructor does write the bundled presets, by design.
 - **Audio Fade reads the total level only** (RMS of the bins): nobody has measured
   Resolume's 64 bins.
 - **Parameter names must be unique**: `--set` and the sweep find them by name.
@@ -87,16 +132,18 @@ in `source/Link.*`, or any check's tolerance.
 - FFGL id is `DL01`, display name `SW Downlink`.
 
 ## Not done yet
-- **Never loaded into Resolume on macOS.** Everything numeric is measured offline on
-  macOS, plus an `oxbow` load. The Windows CI build of v0.1.0 passed the Arena gate
+- **On macOS, Resolume has only checked the presets**: v0.1.1 in Arena 7.29, every
+  preset listed and recalled exactly through REST (`arena_presets.py check`), and drawn
+  as stills, not checked moving. Everything numeric is measured offline on macOS, plus
+  an `oxbow` load. The Windows CI build of v0.1.0 passed the Arena gate
   9 of 9 on win-lab (Arena 7.27.1, llvmpipe) on 2026-09-24; Deviation, Dispersal and
   IF Bandwidth read inconclusive there, and Audio and Audio Fade went untested, because
-  win-lab has no sound device.
+  win-lab has no sound device. v0.1.1 on Windows: WINDOWS_PENDING.
 - **The browser demo's CPU half is a port and nothing checks it.** `demo/plugin.js`
   re-implements `Link.cpp`, the conversions in `Controls.h` and `Downlink.cpp`'s
   `resolve()`, clock voting and uniforms in JavaScript. `check_shaders.py` covers the
   GLSL only. Change any of those and change the page by hand to match.
-- No OpenFX port, no factory presets. The user guide is
+- No OpenFX port, no Preset control (the presets are Arena-only). The user guide is
   `docs/USER-GUIDE.md`; every claim in it is read from the code, so change both together.
 - `StoatworksAbout.h` and `ATTRIBUTIONS.md` are generated by stoatworks-backend's
   `sync-about.py` and `sync-attributions.py`; edit the master lists there, not here.

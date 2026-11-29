@@ -16,7 +16,7 @@ painted on.
 captured from Resolume. CNR 7.5 dB, just under the knee, with the defaults otherwise: PAL,
 13.5 MHz/V, a 27 MHz IF, Clamp Good.*
 
-> **Before you rely on this:** it's released at **v0.1.0**, and it's still early days. The link is
+> **Before you rely on this:** it's released at **v0.1.1**, and it's still early days. The link is
 > measured rather than taken on trust, by a harness that drives the real plugin class and the real
 > shaders:
 >
@@ -32,12 +32,14 @@ captured from Resolume. CNR 7.5 dB, just under the knee, with the defaults other
 > Eight models broken on purpose are shown to make those checks fail, and all 14 controls that act
 > on the picture are shown to change it.
 >
-> It **hasn't been loaded into Resolume on macOS yet**. The one host it's run in there is the
-> fleet's own test host, `oxbow`, for 120 frames. On Windows, a build of v0.1.0 loads, registers
-> and renders in Resolume Arena 7.27.1, with every control matching what the plugin declares, but
-> that was on software rendering, so it says nothing about a GPU. The two controls that follow the
-> music, Audio and Audio Fade, couldn't be tried there, because the test machine has no sound
-> device. Try it on a spare layer before you put it in a show.
+> On a Mac, **Resolume has only checked its presets**: in Arena 7.29 all six are listed, each
+> one gives exactly the values it should, and each was drawn there as a still, but none has been
+> watched moving. Otherwise the one host it's run in on a Mac is the fleet's own test host,
+> `oxbow`, for 120 frames. On Windows, a build of v0.1.0 loads, registers and renders in Resolume
+> Arena 7.27.1, with every control matching what the plugin declares, but that was on software
+> rendering, so it says nothing about a GPU. The two controls that follow the music, Audio and
+> Audio Fade, couldn't be tried there, because the test machine has no sound device. v0.1.1 on
+> Windows: WINDOWS_PENDING. Try it on a spare layer before you put it in a show.
 >
 > This codebase was created with AI assistance, directed and reviewed by a human author.
 
@@ -117,6 +119,37 @@ a sprinkle, below it for a storm.
 
 ---
 
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu, the dropdown at the top of the effect's panel, has six
+for SW Downlink. Downlink has no Preset control of its own, so all six live only in that menu.
+Each is the default link (13.5 MHz/V, 2 MHz of dispersal, both emphasis networks on, a 27 MHz
+IF, the Discriminator, Clamp Good, a 5 MHz video lowpass, PAL) with a change or two:
+
+- **Clean Feed**: CNR 12.5 dB, above the knee. Fine coloured grain and no sparklies.
+- **Sparklies**: CNR 7.5 dB, just under the knee. The classic marginal dish.
+- **Storm**: CNR 5 dB, and IF Bandwidth 31.5 MHz. The picture torn into streaks.
+- **Threshold Extension**: CNR 6.5 dB, and Demodulator on **Threshold Ext.** Almost clean, at a
+  CNR where the plain Discriminator is full of sparklies.
+- **Component Sparklies**: CNR 7 dB, and Composite on **Component**, so a click on the U or V
+  carrier comes out as a coloured sparkly. About twice the GPU time of the others.
+- **Cheap Receiver (flicker)**: CNR 8 dB, and Clamp on **Slow**. **It flickers:** the whole
+  frame lifts and drops at the field rate. Read the warning above and treat it as you would a
+  strobe on a big screen. The name carries the warning so it's there in the menu too.
+
+There's nothing to install. The first time Arena or Avenue loads the effect, it writes them into
+`Documents/Resolume Arena/Presets/Video Effects/SW Downlink/` (Avenue's own folder in Avenue)
+before Resolume reads that folder, so they're there on the first launch. Loaded anywhere but
+Resolume, it writes nothing. Each preset sets the ten controls of the uplink, the link and the
+receiver, and leaves **Mix**, **Rain Fade**, **Audio Fade**, **Audio**, **Noise Seed** and Arena's
+own **Opacity** where you put them: Rain Fade and Audio Fade are faders to ride or map on top of
+whichever link you've picked, and Noise Seed is what keeps two layers' noise independent.
+Downlink only replaces a preset it wrote and you haven't changed: edit one and yours stays,
+delete one and it stays gone. Delete the whole `SW Downlink` folder to get all six back. Set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+---
+
 ## Time comes from the host
 
 The effect shows the **PAL field on air at the host's time**: one field every 20 ms, counted from
@@ -130,6 +163,9 @@ would. At 30 fps each frame skips a field or so, and the noise never repeats.
 
 For the first few frames after it loads, the effect runs on its own steady clock while it works
 out whether the host counts time in seconds or milliseconds. Then it switches to the host's.
+Resolume draws each moment more than once, for the preview and the output, and from v0.1.1 the
+steady clock holds still across those draws, so the preview and the output show the same noise
+from the very first frame. Before, they could disagree for those first few frames.
 
 The picture is carried at the link's own raster, whatever the composition: **921 samples by 576
 rows**, one field drawn from the clip's own rows, and scaled back to the composition's size at
@@ -285,6 +321,10 @@ Nothing in it is a picture of noise. The clicks are the discriminator reading a 
 their number follows the exact slip rate of a sampled discriminator. The effect keeps no picture
 from one frame to the next: the Slow clamp's history is computed in closed form.
 
+From v0.1.1 the effect hands Resolume's OpenGL state back exactly as it found it, and draws its
+own passes with blending, culling and scissoring off, whatever Resolume left on. Nothing was
+reported wrong in Arena before; it's a precaution, checked in the offline harness.
+
 ---
 
 ## Performance
@@ -340,16 +380,20 @@ macOS    ~/Library/Logs/downlink/downlink.YYYY-MM-DD.log
 Windows  %LOCALAPPDATA%\downlink\logs\downlink.YYYY-MM-DD.log
 ```
 
-It records which shader failed, if one did, with the compiler's own message.
+It records which shader failed, if one did, with the compiler's own message. From v0.1.1 the
+log's folder is made the first time there's something to log, not when Resolume creates the
+effect, and a home folder with an apostrophe in its name no longer stops the log being written.
 
 ---
 
 ## Known limits
 
-- **Not loaded into Resolume on macOS yet**, and nothing has driven the controls in a show. On
-  Windows it loads and renders in Arena, on software rendering, with every control as declared.
-  I haven't tested how 15 controls in four groups read in the inspector on a Mac, how the audio
-  input is routed, what Resolume's 64 audio bins hold, or what a long session's clock does.
+- **On macOS, Resolume has only checked the presets** (Arena 7.29: listed, recalled exactly, and
+  drawn as stills), and nothing has driven the controls in a show. On Windows v0.1.0 loads and
+  renders in Arena, on software rendering, with every control as declared; v0.1.1 on Windows:
+  WINDOWS_PENDING. I haven't tested how 15 controls in four groups read in the inspector on a
+  Mac, how the audio input is routed, what Resolume's 64 audio bins hold, or what a long
+  session's clock does.
 - **The receiver is one design.** The IF is Gaussian rather than any real SAW filter. Threshold
   Ext. is an ideal tracking filter, not a PLL. The decoder's colour reference is perfect: there's
   no colour burst, so noise never shifts the hue.
@@ -363,7 +407,8 @@ It records which shader failed, if one did, with the compiler's own message.
 - **The coloured grain** falls out of the chain and is visible, but no check measures the noise
   spectrum's shape.
 - **The picture is always a PAL field**, 921 × 576, whatever the composition.
-- **No presets** and no OpenFX version.
+- **No Preset control** of its own, and no OpenFX version. The six presets are in Resolume's own
+  menu only (see *Presets in Resolume's preset menu*).
 
 ---
 

@@ -11,7 +11,11 @@ tell anybody this works.
 Analogue FM satellite television, as an FFGL 2.1 effect (`DL01`, shown as
 `SW Downlink`) for Resolume Arena and Avenue. C++17 + GLSL 4.10, CMake, universal
 macOS `.bundle` and a Windows `.dll`. MIT, public at
-`github.com/stoatworks-labs/downlink`.
+`github.com/stoatworks-labs/downlink`, released at v0.1.0 on 2026-09-23. v0.1.1 keeps
+the constructor off the disk, hands the host's GL state back as found, holds the
+pre-vote clock over repeat draws, and carries six Arena-native presets. On macOS,
+Resolume has only checked those presets (Arena 7.29); v0.1.1 on Windows:
+WINDOWS_PENDING.
 
 Built 2026-09-23 in one session from `~/Projects/resolume/specs/SPEC-downlink.md`,
 the brief and its addendum. Templates: old-cathode for the PAL encoder, decoder and
@@ -106,8 +110,11 @@ asserts the chain's own figure, which is the one the picture has.
 | `source/Link.{h,cpp}` | Every constant; the F.405 networks (matched z); the video lowpass; the Gaussian IF taps; the dispersal triangle and the per-row table, in double; the subcarrier phase. No GL, so the harness and `--offline` use it too. |
 | `source/Controls.h` | What a 0..1 slider means in MHz, dB and MHz/V; the option names. |
 | `source/Shaders.{h,cpp}` | Eleven fragment shaders and the vertex. The link library is one macro used by `kLinkShader` and `kLinkProbeShader`. |
-| `source/Downlink.{h,cpp}` | The plugin: parameters, the clock, the ten passes, the test hooks, the probe. |
-| `source/PassBuffer.*`, `Diag.*` | tinsel's FFGLFBO with the leak fixed; a log file. |
+| `source/Downlink.{h,cpp}` | The plugin: parameters, the clock (and, from v0.1.1, its steady clock held over repeat draws), the ten passes, the test hooks, the probe. |
+| `source/GLState.h` | `HostGLState` (v0.1.1): the host's GL state saved on the way in and put back on the way out, and what the passes need set while they draw. |
+| `source/PassBuffer.*`, `Diag.*` | tinsel's FFGLFBO with the leak fixed; a log file, armed by `diag::init()` and made on its first line with mkdir(2) (v0.1.1). |
+| `source/ArenaPresets.{h,cpp}`, `cmake/ArenaPresets.cmake` | The fleet's Arena-preset installer and the CMake that compiles `presets/arena/**.xml` in. Vendored from stoatworks-backend/resolume-presets by its `sync.sh`; edit the master. |
+| `presets/arena.json`, `presets/arena-schema.json`, `presets/arena/` | The six presets by hand, Arena's own description of the controls (harvested), and the XML the kit builds from the two. See *Arena-native presets*. |
 | `tools/dltest/` | The harness: renders, measures, predicts, benchmarks, pipes. |
 | `tools/sweep.py`, `tools/verify.sh`, `tools/check-shaders.sh` | No dead controls; all of it; the GLSL through glslc. |
 | `demo/` | The browser demo: a copy of every shader, a PORT of the CPU half, the vendored kit. `demo/tools/check_shaders.py` proves the copies have not drifted. |
@@ -236,16 +243,57 @@ convergence check uses, four link samples a fragment would need 219 of the 128. 
 plugin packs fewer link samples per run (`PerRun`) when a test's rate would overflow;
 GLSL does not bounds-check, and an overflow would not have announced itself.
 
+### ☠️ A host's unpack buffer swallows every allocation (v0.1.0)
+
+With a `GL_PIXEL_UNPACK_BUFFER` bound, `glTexImage2D( …, nullptr )` does not mean "no
+data": the null is an offset into that buffer. v0.1.0 never unbound it, so under a host
+that left one bound every `PassBuffer` allocation failed and the effect drew nothing.
+Without one, it still handed the host back the clear colour, program, vertex array,
+active unit and units 0, 1 and 5 changed, and drew under whatever blending, scissor or
+culling it was given: the link stores data in alpha, so blending corrupts it (209,555 of
+230,400 bytes at 320×180). `HostGLState` (`source/GLState.h`) saves all of it, unbinds
+the unpack buffer and resets pixel store for the row-table upload, turns blend, depth,
+cull and scissor off and the colour mask on, and puts everything back in its destructor.
+`dltest --glstate` checks it.
+
+### ☠️ The steady clock before the vote has to hold over repeat draws
+
+Until the vote on seconds or milliseconds settles, about four instants, the plugin runs
+on its own steady clock. v0.1.0 read that clock on every call, and Resolume draws each
+instant two or more times at one host time (preview, output, thumbnails), so the draws
+of one instant each showed a different field: different noise and dispersal. The steady
+time is now held while the raw host time is still (`kRepeatRaw` 0.0005,
+`kMaxRepeats` 8, the fleet's numbers); more than 8 in a row is a stopped clock and it
+runs again. After the vote nothing changed, and nothing is integrated over time, so the
+jump from the steady clock to the host's is harmless. `demo/plugin.js` carries the same
+change; it never fires there, because the page draws once a frame. `dltest --hostclock`
+checks it with no unit hook.
+
+### ☠️ The constructor must take microseconds and touch no disk
+
+Arena 7.29 deinitialises one instance on another thread while it creates the next.
+v0.1.0's constructor called `diag::init()`, which made the log folder with
+`std::system( "mkdir -p '<path>'" )`: 5.5–6.2 ms for the first construction, and a quote
+in the path broke the command (`unexpected EOF`). `init()` now only arms the log; the
+first line logged (InitGL's) makes the folder with mkdir(2) and writes the build line
+first. **The log is armed once per process**, so only the first construction shows the
+cost: `--construct` must be the first construction in its process, and `main` runs it
+before any other mode. The one disk write a constructor still makes is by design: inside
+Arena or Avenue, the first one in a process writes the bundled presets
+(`installBundled`), because the SDK's prototype instance is built before Arena lists its
+presets.
+
 ### Inherited from the fleet, and all still true here
 
 `ScopedFBOBinding` does not restore the viewport (the host's is captured first and
-put back before the output); every `ffglex::Scoped*` clears to 0 on exit, so every
+put back before the output, and since v0.1.1 `HostGLState` hands back the rest); every `ffglex::Scoped*` clears to 0 on exit, so every
 `Ensure()` happens before anything binds a texture; `FFGLFBO::Release()` leaks the
 colour texture, which is why `PassBuffer::Destroy()` deletes it first; `SetParamInfo`
 clamps a STANDARD default into 0..1; the core is an **OBJECT** library;
 `SetTextParameter` must return `FF_SUCCESS` for the About block;
 `FFGLScopedFBOBinding.h` is not in the umbrella header; the harness drives a
-synthetic clock; `nm | grep -q` fails under pipefail when grep succeeds; an option's
+synthetic clock, except `--hostclock`, which paces Resolume's millisecond clock on the
+wall clock with no unit hook; `nm | grep -q` fails under pipefail when grep succeeds; an option's
 range reads back 0..1 whatever its element count; Resolume's clock overflows a float;
 a GitHub macOS runner cannot create an accelerated GL context; nobody has measured
 Resolume's FFT bins (Audio Fade reads the RMS level only); GLSL `sample`, `input`,
@@ -280,6 +328,9 @@ statistics, and every tolerance on the link is statistical.
 | `--seed` | ( seed, field ) → bit-identical video; other seed or field → different; 320×180 and 1280×720 → bit-identical video | exact | bit-identity is per GPU; across rasters it holds anywhere, since the link never sees the raster |
 | `--resize` | frame after 1× → 2× → 1× equals a fresh instance's | exact | none: no state between frames |
 | `--clock` | rows at 7.049 s and six days later | 2 float ULPs of 1 MHz; measured 0 | none: CPU, double |
+| `--construct` | twenty constructions' time, a folder named by `DOWNLINK_LOG_DIR` that must not appear, then one line logged into a folder with a quote in its name | the slowest construction under **2 ms** (the shell took 5.5–6.2 ms; without it 17–166 µs, the most on the first run after a link), which leaves a slow CI runner room on both sides; the folder absent, then made, the line in the file after the build line, exactly | none: no GL. Timing is the machine's, and CI's runner now holds the 2 ms limit: watch it for flakes |
+| `--glstate` | every item of a far-from-default host state (blend, cull, a quarter-frame scissor, depth, program, vertex array, array buffer, textures on units 0–7 with 5 active, an unpack buffer, odd pixel store, a clear colour) after InitGL and two frames; the second frame against a default state's | **exact**: each item as set; the picture byte-identical. v0.1.0: allocation failed with the unpack buffer bound; without it the clear colour, program, vertex array, active unit and units 0/1/5 changed, and 209,555 of 230,400 bytes (320×180) and 3,354,767 of 3,686,400 (1280×720) differed | none |
+| `--hostclock` | 20 instants paced on the wall clock at 60 Hz, three draws each at one host time, no unit hook, in milliseconds and in seconds | the vote settled within 10 instants on the host's unit (it settles at 4), every later instant on the field the host's time names (a unit 1000× out would not be), and the three draws of each instant byte-identical. v0.1.0: 5–8 of the 8 pre-vote repeats differed | none |
 | `--rice` | the integrator vs `r erfc( √ρ )` at δf = 0; the sampled rate's shortfall closing from below at 8×, 16×, 32× | 1e-6 relative; monotone | none |
 | `sweep.py` | each control changes ≥ 1 subpixel | any change | run at 320×180 locally; not in CI (too slow on the software renderer) |
 
@@ -371,6 +422,8 @@ that `--polarity` is the only check that can see which way the noise turns.
 - **The shaders are dumped, not scraped**, for glslc: the link and the probe are one
   macro and two mains, which the fleet's regex extraction cannot expand.
 - **No factory presets**, like pitch and slowscan. The user guide is `docs/USER-GUIDE.md`.
+  v0.1.1 added six presets to Resolume's own menu, still with no Preset control; see
+  *Arena-native presets*.
 - **`StoatworksAbout.h` and `ATTRIBUTIONS.md` are generated** by stoatworks-backend's
   `sync-about.py` and `sync-attributions.py` from the website's projects.json and the
   attribution master lists. Edit those, not these files; the next sync overwrites them.
@@ -421,9 +474,31 @@ Release build, at 320×180 and 1280×720 (the link's numbers are identical at bo
   (Component), the de-emphasis 0.36, the pre-emphasis 0.36. The run before it, minutes
   earlier on the same shared machine, read Component 8.2 ms at 1080p.
 
+### Added for v0.1.1, on macOS
+
+`tools/verify.sh` passes against the v0.1.1 code, with `--glstate` and `--hostclock` at both
+rasters and its Arena presets step.
+
+- **The constructor.** `--construct`: 17–166 µs, nothing created; the quoted folder made
+  and logged after the build line (v0.1.0: 5,463–6,230 µs for the first, the folder made
+  by the constructor, and no line in a quoted folder).
+- **GL state.** `--glstate`: unchanged after InitGL and both frames, the picture 0 bytes
+  different (v0.1.0: see the check table).
+- **The clock.** `--hostclock`: the vote settles at instant 4 in both units, never 1000×
+  out, and 0 repeat draws differ (v0.1.0: 5–8 of 8 before the vote).
+- **Alpha** through `--pipe` at 2.5 dB, half-alpha and fully transparent: alpha unchanged,
+  no colour in transparent pixels, colour never above alpha.
+- **Arena presets.** The plugin was loaded in Arena 7.29 on macOS; every preset is listed
+  under SW Downlink, and adding the effect with each one gives exactly the values
+  `presets/arena.json` asks for, read back through Arena's REST API
+  (`arena_presets.py check`). Each was drawn in Arena as a still (`arena_presets.py
+  shots`); none was checked moving.
+
 ### Assumed, or not done
 
-- ☠️ **Never loaded into Resolume on macOS.** On Windows, v0.1.0's CI build passed
+- ☠️ **On macOS, Resolume has only checked the presets.** That check sets values and
+  reads them back, and the stills show each preset once, standing still; the link, the
+  clock and the audio were not measured in Arena. On Windows, v0.1.0's CI build passed
   the fleet Arena gate 9 of 9 in Arena 7.27.1 on llvmpipe (2026-09-24): it loads,
   registers as `SW Downlink` / `DL01` / effect, all 21 host controls match the
   declaration, it renders and the log is clean. 11 controls moved the picture (2 under
@@ -441,7 +516,10 @@ Release build, at 320×180 and 1280×720 (the link's numbers are identical at bo
   it and lose 13–36% of the clicks (see `--rice`).
 - **Windows has only met a software renderer.** CI builds it on GitHub, and Arena on
   win-lab's llvmpipe is the one host it has run in; that says nothing about a GPU or
-  about speed.
+  about speed. v0.1.1 on Windows: WINDOWS_PENDING.
+- **Every repeat draw still runs the whole 3–9 ms GPU chain**, so Resolume's two or more
+  draws per instant multiply the cost. Caching on host time would cut that, but could
+  show a stale picture if the input differs between draws at one time; left alone.
 - **Resolume's 64 bins are unmeasured**, as fleet-wide.
 - **No OpenFX port.** Not required for 0.1.0. The browser demo exists; see below for
   what it is not.
@@ -493,8 +571,52 @@ Decided without asking: **the link runs at its full raster** (2002 × 576, the
 discriminator at 16×), because the clicks the plugin is for depend on it; a weak GPU is
 slow rather than wrong. It ran at 60 fps on an M4 Max through ANGLE/Metal, and rendered
 correctly through SwiftShader. **Colour bars first** in the clip list. **The presets are
-the page's own**, named as such (the plugin ships none), and the two flicker presets say
-so in their names.
+the page's own**, named as such (the plugin had none when the page was made; its six
+Arena presets of v0.1.1 are not on the page), and the two flicker presets say so in
+their names.
+
+---
+
+## Arena-native presets
+
+From v0.1.1 SW Downlink carries six presets for Resolume's own preset menu: Clean Feed,
+Sparklies, Storm, Threshold Extension, Component Sparklies and Cheap Receiver (flicker).
+There is no Preset control, so all six are Arena-only and none sets one. Each is the
+defaults with CNR changed and at most one other control: IF Bandwidth 31.5 MHz for
+Storm, Threshold Ext. for Threshold Extension, Component for Component Sparklies, Clamp
+Slow for Cheap Receiver.
+
+- **`presets/arena.json` is edited by hand.** Values are what Arena's REST API shows:
+  0..1 for the sliders, options by name, booleans true/false. Each preset writes all ten
+  of Deviation, Dispersal, Pre-emphasis On, CNR, IF Bandwidth, Demodulator, Clamp,
+  De-emphasis On, Video Bandwidth and Composite. `keep`: Mix (the operator's blend), Rain
+  Fade (a fader that subtracts from CNR, ridden or mapped on its own), Audio Fade (needs
+  audio routed, never measured in Arena), Audio (routing), Noise Seed (identity: different
+  seeds keep layers independent) and Arena's Opacity. The About text and its buttons are
+  never carried.
+- **`arena_presets.py build <worktree>`**, from
+  `~/Projects/infrastructure/stoatworks-backend/resolume-presets`, turns arena.json and
+  `presets/arena-schema.json` into `presets/arena/Video Effects/SW Downlink/*.xml`. Commit
+  the XML; `cmake/ArenaPresets.cmake` compiles it in under ledger key `DL01`, so a build
+  needs nothing but CMake.
+- **`tools/verify.sh`'s "Arena presets" step** runs `build . --check` and fails if the XML
+  is stale. Without the backend checkout it skips loudly (`ARENA_PRESETS_KIT` points it
+  elsewhere).
+- **`arena-schema.json` comes from `arena_presets.py harvest`** against a running Arena
+  with the dev build installed. Redo it when a control is added, renamed or re-ranged.
+- **`check` and `shots` need Arena restarted** on the new build: it reads its preset
+  folder once, at startup.
+
+Traps:
+
+- **Keep "(flicker)" in Cheap Receiver's name.** Clamp Slow lifts and drops the whole
+  frame at field rate; the guide treats it as a strobe, and the menu is the only place an
+  operator sees the name before it's on screen.
+- **A preset's name is its file name**, and Arena drops commas from what it lists.
+  `build` refuses a comma; parentheses are allowed.
+- **A preset renamed or dropped in a later release stays on users' disks**: the installer
+  never deletes. Keep these six names once v0.1.1 ships.
+- **Component Sparklies costs about twice the GPU time** of the others (three links).
 
 ---
 
